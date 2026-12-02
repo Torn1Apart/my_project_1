@@ -1,0 +1,222 @@
+{
+  "uid": "event-analytics",
+  "title": "Event Analytics Platform",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "tags": [
+    "kafka",
+    "clickhouse"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Принято API",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "event-analytics-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "eps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "event-analytics-prometheus"
+          },
+          "refId": "A",
+          "expr": "sum(rate(event_analytics_ingest_accepted_events_total{job=\"api\"}[$__rate_interval]))",
+          "legendFormat": "событий/с"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Обработка consumer",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "event-analytics-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "event-analytics-prometheus"
+          },
+          "refId": "A",
+          "expr": "sum(rate(event_analytics_consumer_processed_messages_total{job=\"consumer\"}[$__rate_interval]))",
+          "legendFormat": "обработано"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "event-analytics-prometheus"
+          },
+          "refId": "B",
+          "expr": "sum(rate(event_analytics_consumer_dlq_messages_total{job=\"consumer\"}[$__rate_interval]))",
+          "legendFormat": "в DLQ"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Отставание consumer",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "event-analytics-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "event-analytics-prometheus"
+          },
+          "refId": "A",
+          "expr": "event_analytics_kafka_end_offset{job=\"api\",topic=\"store.events.v1\",partition=\"0\"} - on(topic,partition) event_analytics_consumer_next_offset{job=\"api\",topic=\"store.events.v1\",partition=\"0\"}",
+          "legendFormat": "offsets"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "HTTP p95 на приёме событий",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "event-analytics-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "event-analytics-prometheus"
+          },
+          "refId": "A",
+          "expr": "1000 * histogram_quantile(0.95, sum by (le) (rate(event_analytics_http_request_duration_seconds_bucket{job=\"api\",method=\"POST\",route=\"/v1/events\"}[$__rate_interval])))",
+          "legendFormat": "p95"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Ошибки consumer",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "event-analytics-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "event-analytics-prometheus"
+          },
+          "refId": "A",
+          "expr": "sum(rate(event_analytics_consumer_errors_total{job=\"consumer\"}[$__rate_interval]))",
+          "legendFormat": "ошибок/с"
+        }
+      ]
+    }
+  ]
+}

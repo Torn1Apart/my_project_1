@@ -1,0 +1,262 @@
+openapi: 3.1.0
+info:
+  title: Event Analytics Platform API
+  version: 1.0.0
+  description: Приём событий и агрегированные отчёты по фиксированной границе Kafka.
+servers:
+  - url: http://127.0.0.1:18080
+paths:
+  /v1/events:
+    post:
+      operationId: publishEvent
+      summary: Принять событие
+      requestBody:
+        required: true
+        description: Одно JSON-событие размером до 64 КиБ.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Event'
+      responses:
+        '202':
+          description: Kafka подтвердила запись события.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, id]
+                properties:
+                  status:
+                    const: accepted
+                  id:
+                    type: string
+                    format: uuid
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/progress:
+    get:
+      operationId: getProgress
+      summary: Получить сохранённый следующий offset consumer
+      responses:
+        '200':
+          description: Позиция для партиции 0.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [next_offset]
+                properties:
+                  next_offset:
+                    type: integer
+                    format: int64
+                    minimum: 0
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/reports/summary:
+    get:
+      operationId: getSummary
+      summary: Получить снимок отчёта или вычислить его впервые
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: before_offset
+          in: query
+          required: true
+          description: Исключительная граница Kafka для партиции 0.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        '200':
+          $ref: '#/components/responses/Summary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/CutoffAhead'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/reports/summary/recompute:
+    post:
+      operationId: recomputeSummary
+      summary: Пересчитать отчёт и сохранить новый снимок
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportQuery'
+      responses:
+        '200':
+          $ref: '#/components/responses/Summary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/CutoffAhead'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /healthz:
+    get:
+      operationId: liveness
+      summary: Проверить, отвечает ли API
+      responses:
+        '200':
+          description: API отвечает.
+  /readyz:
+    get:
+      operationId: readiness
+      summary: Проверить доступность Kafka и ClickHouse
+      responses:
+        '200':
+          description: Зависимости доступны.
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /metrics:
+    get:
+      operationId: metrics
+      summary: Получить метрики Prometheus
+      responses:
+        '200':
+          description: Текущее состояние метрик.
+          content:
+            text/plain:
+              schema:
+                type: string
+components:
+  schemas:
+    Event:
+      type: object
+      additionalProperties: false
+      required: [id, type, occurred_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [view, add_to_cart, purchase]
+        occurred_at:
+          type: string
+          format: date-time
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 0
+          default: 0
+          description: Для покупки требуется положительное значение. Для остальных событий значение равно нулю.
+      allOf:
+        - if:
+            properties:
+              type:
+                const: purchase
+          then:
+            required: [amount_minor]
+            properties:
+              amount_minor:
+                minimum: 1
+          else:
+            properties:
+              amount_minor:
+                const: 0
+    ReportQuery:
+      type: object
+      description: Время с точностью до миллисекунд. Интервал включает from и исключает to.
+      required: [from, to, before_offset]
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        before_offset:
+          type: integer
+          format: int64
+          minimum: 0
+    Report:
+      allOf:
+        - $ref: '#/components/schemas/ReportQuery'
+        - type: object
+          required: [events, purchases, revenue_minor, calculated_at]
+          properties:
+            events:
+              type: integer
+              format: int64
+            purchases:
+              type: integer
+              format: int64
+            revenue_minor:
+              type: integer
+              format: int64
+            calculated_at:
+              type: string
+              format: date-time
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        next_offset:
+          type: integer
+          format: int64
+          minimum: 0
+  responses:
+    Summary:
+      description: Снимок отчёта.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Report'
+    BadRequest:
+      description: Некорректные параметры запроса.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    CutoffAhead:
+      description: Запрошенная граница выше сохранённой позиции.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooLarge:
+      description: Тело больше 64 КиБ.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UnsupportedMediaType:
+      description: Неподдерживаемый Content-Type.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: Зависимость временно недоступна.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

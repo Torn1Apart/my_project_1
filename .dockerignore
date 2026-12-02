@@ -1,0 +1,11 @@
+.git
+.github
+infra
+integration
+load
+migrations
+README.md
+openapi.yaml
+.env
+.env.*
+*.exe

@@ -1,0 +1,35 @@
+name: Checks
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Run unit tests
+        run: go test ./...
+      - name: Start integration services
+        run: docker compose up -d --build --wait --wait-timeout 240 api consumer
+      - name: Verify integration tests
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -tags=integration -count=1 -json ./integration | tee "$RUNNER_TEMP/integration.jsonl"
+          for test_name in TestPipeline TestPipelineDLQ; do
+            jq -e -s --arg test "$test_name" 'any(.[]; .Action == "pass" and .Test == $test)' "$RUNNER_TEMP/integration.jsonl"
+          done
+      - name: Show service logs
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop integration services
+        if: always()
+        run: docker compose down
